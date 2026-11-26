@@ -1,6 +1,7 @@
 package com.example.jetpackcours
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,10 +14,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.jetpackcours.ui.theme.JetpackCoursTheme
 
+private const val TAG = "Campus"
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // ===== Exercice 02.1 — Diagnostiquer Campus =====
+        //
+        // Étape 1 : val capacity: Int = "12"
+        //   -> Famille : ERREUR DE COMPILATION (erreur de typage, détectée par le compilateur Kotlin).
+        //   -> Fenêtre : onglet "Build" d'Android Studio :
+        //      "Initializer type mismatch: expected 'Int', actual 'String'."
+        //   -> L'application NE s'installe PAS (le build échoue avant le déploiement).
+        //
+        // Étape 2 : val capacity = "douze".toInt()
+        //   -> Famille : ERREUR D'EXÉCUTION (crash au runtime, le build passe et l'app s'installe).
+        //   -> Logcat : FATAL EXCEPTION: main
+        //      java.lang.NumberFormatException: For input string: "douze"
+        //      at com.example.jetpackcours.MainActivity.onCreate(MainActivity.kt:<ligne de capacity>)
+        //
+        // Étape 3 : correction avec toIntOrNull() ?: 0
+        //   -> toIntOrNull() renvoie null au lieu de lever une exception, et ?: 0 fournit une valeur par défaut.
+        val capacity = "douze".toIntOrNull() ?: 0
+
+        // Étapes 4 et 5 : filtrer Logcat sur "tag:Campus" ; en tournant l'émulateur,
+        // l'Activity est recréée, onCreate est rappelé et le message « Places » réapparaît.
+        Log.d(TAG, "Places : $capacity")
         setContent {
             JetpackCoursTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
