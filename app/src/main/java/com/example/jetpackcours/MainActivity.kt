@@ -15,16 +15,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -85,30 +100,136 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// ===== Exercice 02.3 — Étapes 4 et 5 : écran catalogue =====
+// ===== Exercice 02.3 (étapes 4-5) + Exercice 03.1 — écran catalogue =====
+// EventListScreen possède tout l'état de l'écran (state hoisting) :
+// la recherche, la catégorie choisie et les favoris. Les enfants (SearchField,
+// CategoryRow, EventCard) ne font qu'afficher et signaler les clics.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventListScreen(
     events: List<Event>,
     modifier: Modifier = Modifier
 ) {
+    // 03.1 — Étape 1 : la recherche. rememberTextFieldState est sauvegardé
+    // dans le Bundle, il résiste donc à la rotation.
+    val queryState = rememberTextFieldState()
+    // 03.1 — Étape 3 : la catégorie choisie (null = toutes).
+    var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    // 03.1 — Étape 5 : les favoris = de simples Int (ids), qui tiennent dans le Bundle.
+    // On remplace la liste (favoriteIds + id) au lieu de la modifier : c'est
+    // l'affectation que Compose observe.
+    var favoriteIds by rememberSaveable { mutableStateOf(listOf<Int>()) }
+
+    // Valeurs dérivées : recalculées à chaque recomposition, jamais stockées à part.
+    val categories = events.map { it.category }.distinct()
+    val visibleEvents = events.filter { event ->
+        event.title.contains(queryState.text, ignoreCase = true) &&
+            (selectedCategory == null || event.category == selectedCategory)
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = { TopAppBar(title = { Text("Campus") }) }
     ) { innerPadding ->
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(innerPadding)
-        ) {
-            items(events, key = { it.id }) { event ->
-                EventCard(
-                    event = event,
-                    // Étape 5 : chaque clic est loggé (filtrer Logcat sur "tag:Campus").
-                    onClick = { Log.d(TAG, "Clic sur la carte : ${event.title}") },
-                    onBook = { Log.d(TAG, "Réservation : ${event.title}") }
-                )
+        Column(modifier = Modifier.padding(innerPadding)) {
+            SearchField(
+                state = queryState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+            // Nombre de résultats sous le champ.
+            Text(
+                text = "${visibleEvents.size} résultat(s)",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            CategoryRow(
+                categories = categories,
+                selected = selectedCategory,
+                onCategorySelect = { category ->
+                    // Toucher la catégorie déjà choisie la désélectionne.
+                    selectedCategory = if (category == selectedCategory) null else category
+                    Log.d(TAG, "Catégorie : $selectedCategory")
+                }
+            )
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 03.1 — Étape 5 : compteur de favoris en tête de liste.
+                item {
+                    Text(
+                        text = "Mes favoris : ${favoriteIds.size}",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+                // Chaque carte a une clé (son id).
+                items(visibleEvents, key = { it.id }) { event ->
+                    val isFavorite = event.id in favoriteIds
+                    EventCard(
+                        event = event,
+                        isFavorite = isFavorite,
+                        onFavoriteClick = {
+                            favoriteIds = if (isFavorite) favoriteIds - event.id
+                            else favoriteIds + event.id
+                            Log.d(TAG, "Favori : ${event.title} -> ${!isFavorite}")
+                        },
+                        // 02.3 — Étape 5 : chaque clic est loggé (filtrer Logcat sur "tag:Campus").
+                        onClick = { Log.d(TAG, "Clic sur la carte : ${event.title}") },
+                        onBook = { Log.d(TAG, "Réservation : ${event.title}") }
+                    )
+                }
             }
+        }
+    }
+}
+
+// ===== Exercice 03.1 — Étape 1 : champ de recherche =====
+// Stateless : l'état (TextFieldState) est reçu du parent.
+// Note : la BOM Compose du projet (material3 1.3) n'a pas encore de TextField
+// qui accepte un TextFieldState ; on relie donc le champ à l'état à la main.
+@Composable
+fun SearchField(
+    state: TextFieldState,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = state.text.toString(),
+        onValueChange = { state.setTextAndPlaceCursorAtEnd(it) },
+        label = { Text("Rechercher un événement") },
+        singleLine = true,
+        // Pour aller plus loin : bouton « Effacer » via trailingIcon.
+        trailingIcon = {
+            if (state.text.isNotEmpty()) {
+                IconButton(onClick = { state.clearText() }) {
+                    Icon(Icons.Filled.Clear, contentDescription = "Effacer")
+                }
+            }
+        },
+        modifier = modifier
+    )
+}
+
+// ===== Exercice 03.1 — Étape 2 : rangée de catégories stateless =====
+@Composable
+fun CategoryRow(
+    categories: List<String>,
+    selected: String?,
+    onCategorySelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(categories, key = { it }) { category ->
+            FilterChip(
+                selected = category == selected,
+                onClick = { onCategorySelect(category) },
+                label = { Text(category) }
+            )
         }
     }
 }
@@ -142,11 +263,14 @@ fun EventHeaderPreview() {
     }
 }
 
-// ===== Exercice 02.2 — EventCard (+ onBook en 02.3) =====
-// Stateless : ne reçoit que des données (event) et des callbacks (onClick, onBook).
+// ===== Exercice 02.2 — EventCard (+ onBook en 02.3, + favori en 03.1) =====
+// Stateless : ne reçoit que des données (event, isFavorite) et des callbacks
+// (onClick, onBook, onFavoriteClick). Le favori est possédé par EventListScreen.
 @Composable
 fun EventCard(
     event: Event,
+    isFavorite: Boolean,
+    onFavoriteClick: () -> Unit,
     onClick: () -> Unit,
     onBook: () -> Unit,
     modifier: Modifier = Modifier
@@ -186,6 +310,10 @@ fun EventCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // 03.1 — Étape 4 : la carte affiche le favori et signale le clic.
+                TextButton(onClick = onFavoriteClick) {
+                    Text(if (isFavorite) "★ Favori" else "☆ Favori")
+                }
                 TextButton(onClick = onClick) {
                     Text("Voir →")
                 }
@@ -210,6 +338,8 @@ fun EventCardLongTitlePreview() {
                 location = "Salle 204",
                 capacity = 40
             ),
+            isFavorite = true,
+            onFavoriteClick = {},
             onClick = {},
             onBook = {},
             modifier = Modifier.padding(16.dp)
@@ -229,6 +359,8 @@ fun EventCardNoLocationPreview() {
                 location = null,
                 capacity = 40
             ),
+            isFavorite = false,
+            onFavoriteClick = {},
             onClick = {},
             onBook = {},
             modifier = Modifier.padding(16.dp)
@@ -249,6 +381,8 @@ fun EventCardFullPreview() {
                 location = "Amphi A",
                 capacity = 0
             ),
+            isFavorite = false,
+            onFavoriteClick = {},
             onClick = {},
             onBook = {},
             modifier = Modifier.padding(16.dp)
